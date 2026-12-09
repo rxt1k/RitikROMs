@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <meta name="theme-color" content="#0e1118">
 <title>RitikROMS</title>
+<link rel="icon" href="data:,">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=VT323&display=swap" rel="stylesheet">
@@ -92,8 +93,9 @@
   body.drag #library { outline: 4px dashed var(--yellow); outline-offset: -10px; }
 
   #player { position: fixed; inset: 0; background: #000; z-index: 1; }
-  #game { position: absolute; inset: 0; width: 100%; height: 100%; }
-  #boot { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 20px; font-size: 28px; color: var(--cream); }
+  #frame { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: #000; }
+  #boot { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 20px; font-size: 28px; color: var(--cream); pointer-events: none; }
+  #boot.err { pointer-events: auto; color: var(--yellow); }
   #exit {
     position: fixed; z-index: 2147483000; top: max(8px, env(safe-area-inset-top)); left: max(8px, env(safe-area-inset-left));
     width: 42px; height: 42px; cursor: pointer; font: 14px var(--px); color: var(--cream); background: rgba(14,17,24,.7);
@@ -138,7 +140,6 @@
 <div id="player" hidden>
   <button id="exit" aria-label="Back to library" title="Back to library">&#9664;</button>
   <div id="boot">LOADING...</div>
-  <div id="game"></div>
 </div>
 
 <div id="toast"></div>
@@ -147,7 +148,6 @@
 (() => {
   'use strict';
   const $ = s => document.querySelector(s);
-  const CDN = 'https://cdn.emulatorjs.org/stable/data/';
 
   const SYSTEMS = {
     gba: 'Game Boy Advance', gb: 'Game Boy / Color', nes: 'NES', snes: 'SNES',
@@ -171,7 +171,7 @@
   let toastTimer;
   function toast(msg) {
     const t = $('#toast'); t.textContent = msg; t.classList.add('show');
-    clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 4200);
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 4500);
   }
 
   /* ---------- IndexedDB ---------- */
@@ -352,68 +352,149 @@
     render();
   }
 
-  /* ---------- Player ---------- */
-  function showBootError(msg) {
-    const b = $('#boot'); b.hidden = false; b.textContent = msg;
+  /* ---------- Player ----------
+     The emulator runs inside player.html (a real page, same origin) in an iframe.
+     The game info is handed over through window.__EJS. */
+  const CDN_PATHS = [
+    'https://cdn.emulatorjs.org/stable/data/',
+    'https://cdn.emulatorjs.org/latest/data/'
+  ];
+  let PATHS = CDN_PATHS;
+  // If a local "data/" folder (EmulatorJS) exists next to this page, use it first: much faster.
+  const CORE_FILE = {
+    gba: 'mgba', gb: 'gambatte', nes: 'fceumm', snes: 'snes9x', segaMD: 'genesis_plus_gx',
+    segaMS: 'genesis_plus_gx', n64: 'mupen64plus_next', nds: 'melonds', pce: 'mednafen_pce'
+  };
+  const exists = async u => {
+    try {
+      const r = await fetch(u, { method: 'HEAD', cache: 'no-cache' });
+      return r.ok && !(r.headers.get('content-type') || '').includes('html');
+    } catch { return false; }
+  };
+  async function pickPaths(core) {
+    // Only use the local folder when the loader AND this system's core file are really there.
+    if (await exists('data/loader.js')) {
+      const n = CORE_FILE[core] || core;
+      const hits = await Promise.all([
+        exists('data/cores/' + n + '-wasm.data'),
+        exists('data/cores/' + n + '-legacy-wasm.data')
+      ]);
+      if (hits[0] && hits[1]) return ['data/', ...CDN_PATHS];
+    }
+    return CDN_PATHS;
+  }
+  const CONTROLS = {
+    0: {
+      0:  { value: 'x',          value2: 'BUTTON_2' },   // B
+      1:  { value: 's',          value2: 'BUTTON_4' },   // Y
+      2:  { value: 'v',          value2: 'BUTTON_8' },   // Select
+      3:  { value: 'enter',      value2: 'BUTTON_9' },   // Start
+      4:  { value: 'arrowup',    value2: 'DPAD_UP' },
+      5:  { value: 'arrowdown',  value2: 'DPAD_DOWN' },
+      6:  { value: 'arrowleft',  value2: 'DPAD_LEFT' },
+      7:  { value: 'arrowright', value2: 'DPAD_RIGHT' },
+      8:  { value: 'z',          value2: 'BUTTON_1' },   // A
+      9:  { value: 'a',          value2: 'BUTTON_3' },   // X
+      10: { value: 'q',          value2: 'BUTTON_5' },   // L
+      11: { value: 'e',          value2: 'BUTTON_6' }    // R
+    }
+  };
+  let current = null, attempt = 0, started = false, watchdog = 0, objUrl = null;
+
+  function setBoot(msg, isErr) {
+    const b = $('#boot'); b.hidden = false; b.classList.toggle('err', !!isErr); b.textContent = msg;
   }
 
   async function play(g) {
     if (location.protocol === 'file:') {
-      return toast('Open this page through a web server (e.g. VS Code Live Server), not by double-clicking the file.');
+      return toast('Open this page through a web server (python -m http.server), not by double-clicking the file.');
     }
 
     let url;
-    try { url = g.id != null ? URL.createObjectURL(await getBlob(g.id)) : g.url; }
-    catch { return toast('Could not open that ROM'); }
-    if (g.id == null) {
-      // Make sure the ROM file is really there before starting the emulator.
-      try {
-        const r = await fetch(url, { method: 'HEAD', cache: 'no-cache' });
-        if (!r.ok) return toast('ROM not found: ' + g.url + ' (check the file name in games.json)');
-      } catch { return toast('Could not reach ' + g.url); }
-    }
+    try {
+      if (g.id != null) {
+        const blob = await getBlob(g.id);
+        if (!blob) return toast('That ROM is missing from this device');
+        objUrl = URL.createObjectURL(blob);
+        url = objUrl;
+      } else {
+        url = new URL(g.url, location.href).href;
+        // GET (not HEAD) so every server type works; abort right after headers arrive.
+        const ac = new AbortController();
+        try {
+          const r = await fetch(url, { cache: 'no-cache', signal: ac.signal });
+          ac.abort();
+          if (!r.ok) return toast('ROM not found: ' + g.url + ' (check the file name in games.json)');
+        } catch (e) {
+          if (e.name !== 'AbortError') return toast('Could not reach ' + g.url);
+        }
+      }
+    } catch { return toast('Could not open that ROM'); }
 
+    PATHS = await pickPaths(g.core);
     history.pushState({ play: 1 }, '');
     $('#library').hidden = true; $('#player').hidden = false; document.body.classList.add('playing');
-    $('#boot').hidden = false; $('#boot').textContent = 'LOADING...';
 
-    Object.assign(window, {
-      EJS_player: '#game',
-      EJS_core: g.core,
-      EJS_pathtodata: CDN,
-      EJS_gameUrl: url,
-      EJS_gameName: g.title.replace(/[^\w\- ]/g, '') || 'game',
-      EJS_startOnLoaded: true,
-      // A = Enter, Start = Shift. (value = keyboard key, value2 = gamepad button)
-      EJS_defaultControls: {
-        0: {
-          0:  { value: 'x',          value2: 'BUTTON_2' },   // B
-          1:  { value: 's',          value2: 'BUTTON_4' },   // Y
-          2:  { value: 'v',          value2: 'BUTTON_8' },   // Select
-          3:  { value: 'shift',      value2: 'BUTTON_9' },   // Start
-          4:  { value: 'arrowup',    value2: 'DPAD_UP' },
-          5:  { value: 'arrowdown',  value2: 'DPAD_DOWN' },
-          6:  { value: 'arrowleft',  value2: 'DPAD_LEFT' },
-          7:  { value: 'arrowright', value2: 'DPAD_RIGHT' },
-          8:  { value: 'enter',      value2: 'BUTTON_1' },   // A
-          9:  { value: 'a',          value2: 'BUTTON_3' },   // X
-          10: { value: 'q',          value2: 'BUTTON_5' },   // L
-          11: { value: 'e',          value2: 'BUTTON_6' }    // R
-        }
-      },
-      EJS_color: '#ffd23f',
-      EJS_onGameStart: () => { $('#boot').hidden = true; }
-    });
-
-    const s = document.createElement('script');
-    s.src = CDN + 'loader.js';
-    s.onload = () => { $('#boot').hidden = true; };
-    s.onerror = () => showBootError('COULD NOT LOAD THE EMULATOR. CHECK YOUR INTERNET AND TRY AGAIN.');
-    document.body.append(s);
+    current = { url, name: g.title.replace(/[^\w\- ]/g, '').trim() || 'game', core: g.core };
+    launch(0);
   }
 
+  function launch(n) {
+    attempt = n; started = false;
+    clearTimeout(watchdog);
+    const old = $('#frame'); if (old) old.remove();
+    setBoot(n ? 'LOADING... (retry ' + n + ')' : 'LOADING...');
+
+    window.__EJS = {
+      core: current.core, url: current.url, name: current.name,
+      path: PATHS[Math.min(n, PATHS.length - 1)],
+      controls: null
+    };
+
+    const f = document.createElement('iframe');
+    f.id = 'frame';
+    f.setAttribute('allow', 'autoplay; fullscreen; gamepad');
+    f.setAttribute('allowfullscreen', '');
+    f.onload = () => { try { f.focus(); } catch {} };
+    f.src = 'player.html?t=' + Date.now();
+    $('#player').insertBefore(f, $('#exit'));
+
+    watchdog = setTimeout(() => { if (!started) next('timeout'); }, 120000);
+  }
+
+  function next(why) {
+    clearTimeout(watchdog);
+    if (attempt + 1 < PATHS.length) return launch(attempt + 1);
+    const f = $('#frame'); if (f) f.remove();
+    setBoot('COULD NOT START THE GAME (' + why + '). CHECK YOUR INTERNET, THEN PRESS F12 FOR THE CONSOLE.', true);
+  }
+
+  addEventListener('message', e => {
+    const f = $('#frame');
+    if (!f || e.source !== f.contentWindow || !e.data || !e.data.ejs) return;
+    const t = e.data.ejs;
+    if (t === 'started') {
+      started = true; clearTimeout(watchdog); $('#boot').hidden = true;
+      try { f.focus(); } catch {}
+    } else if (t === 'loaderfail') {
+      next('emulator download failed');
+    } else if (t === 'log') {
+      console.warn('[emulator]', e.data.msg);
+    } else if (t === 'error') {
+      console.error('[emulator]', e.data.msg);
+      if (!started) setBoot('ERROR: ' + e.data.msg, true);
+    }
+  });
+
+  function leave() {
+    clearTimeout(watchdog);
+    const f = $('#frame'); if (f) f.remove();
+    if (objUrl) { URL.revokeObjectURL(objUrl); objUrl = null; }
+    $('#player').hidden = true; $('#library').hidden = false; document.body.classList.remove('playing');
+  }
   $('#exit').onclick = () => history.back();
-  addEventListener('popstate', () => location.reload());
+  // Going back leaves the game; a full reload fully frees the emulator's memory and audio.
+  addEventListener('popstate', () => { leave(); location.reload(); });
 
   /* ---------- Wiring ---------- */
   const sel = $('#defaultCore');

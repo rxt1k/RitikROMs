@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>Player</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  #game { position: absolute; inset: 0; width: 100%; height: 100%; }
+</style>
+</head>
+<body>
+<div id="game"></div>
+<script>
+(function () {
+  function say(t, m) { try { parent.postMessage({ ejs: t, msg: String(m || '') }, '*'); } catch (e) {} }
+
+  var c = null;
+  try { c = parent.__EJS; } catch (e) {}
+  if (!c) { say('error', 'No game data passed to player'); return; }
+
+  window.addEventListener('error', function (e) { say('log', e.message); });
+
+  window.EJS_player = '#game';
+  window.EJS_core = c.core;
+  window.EJS_gameUrl = c.url;
+  window.EJS_gameName = c.name;
+  window.EJS_pathtodata = c.path;
+  window.EJS_startOnLoaded = true;
+  window.EJS_color = '#ffd23f';
+  if (c.controls) window.EJS_defaultControls = c.controls;
+  window.EJS_onGameStart = function () { say('started'); };
+
+  var s = document.createElement('script');
+  s.src = c.path + 'loader.js';
+  s.onerror = function () { say('loaderfail'); };
+  document.body.appendChild(s);
+})();
+</script>
+</body>
+</html>
