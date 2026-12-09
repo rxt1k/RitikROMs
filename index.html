@@ -1,0 +1,445 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#0e1118">
+<title>RitikROMS</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=VT323&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #0e1118; --cream: #f4ead5; --yellow: #ffd23f; --red: #e63946; --teal: #2ec4b6;
+    --plastic: #b9b4a6; --plastic-dk: #8f8a7c; --ink: #2c2a24;
+    --px: 'Press Start 2P', ui-monospace, 'Courier New', monospace;
+    --vt: 'VT323', ui-monospace, 'Courier New', monospace;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  [hidden] { display: none !important; }
+  html, body { margin: 0; color: var(--cream); font-family: var(--vt); font-size: 20px; }
+  body {
+    background-color: var(--bg);
+    background-image: radial-gradient(#1d2333 1.5px, transparent 1.5px);
+    background-size: 18px 18px;
+  }
+  body.playing { overflow: hidden; overscroll-behavior: none; touch-action: none; background: #000; }
+
+  /* CRT scanlines (menu only, never over the game) */
+  body::after {
+    content: ''; position: fixed; inset: 0; pointer-events: none; z-index: 50;
+    background: repeating-linear-gradient(0deg, rgba(0,0,0,.2) 0 1px, transparent 1px 3px);
+  }
+  body.playing::after { display: none; }
+
+  /* ---------- Library ---------- */
+  #library { max-width: 1100px; margin: 0 auto; padding: 28px 18px 40px;
+             padding-left: max(18px, env(safe-area-inset-left)); padding-right: max(18px, env(safe-area-inset-right)); }
+  header { margin-bottom: 8px; }
+  .logo { font: clamp(20px, 5.2vw, 36px) var(--px); color: var(--yellow); margin: 0 0 14px; letter-spacing: 2px; line-height: 1.3;
+          text-shadow: 3px 3px 0 var(--red), 6px 6px 0 #05070b; }
+  .logo span { color: var(--teal); }
+  .tag { font-size: 24px; margin-bottom: 18px; }
+  .tag::after { content: '\2588'; margin-left: 6px; color: var(--yellow); animation: blink 1s steps(1) infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+
+  .actions { display: flex; flex-wrap: wrap; gap: 14px 12px; align-items: center; }
+  .pbtn {
+    display: inline-block; cursor: pointer; text-decoration: none; text-transform: uppercase;
+    font: 10px var(--px); line-height: 1; padding: 12px 14px; color: #14161f; background: var(--yellow);
+    border: 3px solid #05070b; box-shadow: 4px 4px 0 #05070b; user-select: none;
+  }
+  .pbtn:hover { filter: brightness(1.08); }
+  .pbtn:active { transform: translate(3px, 3px); box-shadow: 1px 1px 0 #05070b; }
+  .pbtn.teal { background: var(--teal); }
+  .pbtn.cream { background: var(--cream); }
+  .sys { font-size: 19px; display: flex; align-items: center; gap: 8px; color: var(--cream); }
+  .sys select { font: 19px var(--vt); background: #05070b; color: var(--cream); border: 2px solid var(--cream); padding: 3px 6px; }
+
+  h2 { font: 10px var(--px); color: var(--yellow); margin: 38px 0 22px; display: flex; align-items: center; gap: 12px; text-transform: uppercase; }
+  h2::before { content: '\25B6'; color: var(--red); }
+  h2::after { content: ''; flex: 1; border-top: 3px dashed #343c54; }
+
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(165px, 1fr)); gap: 26px 20px; }
+
+  /* ---------- Cartridges ---------- */
+  .slot { filter: drop-shadow(4px 5px 0 rgba(0,0,0,.6)); transition: transform .15s steps(3); }
+  .slot:hover { transform: translateY(-6px); }
+  .slot.inserting { transform: translateY(46px) scale(.94); opacity: 0; transition: transform .38s ease-in, opacity .38s ease-in; }
+  .cart {
+    background: var(--plastic); padding: 0 12px;
+    clip-path: polygon(0 9%, 9% 0, 91% 0, 100% 9%, 100% 100%, 0 100%);
+  }
+  .grip { height: 20px; margin: 0 -12px; border-bottom: 3px solid var(--plastic-dk);
+          background: repeating-linear-gradient(90deg, #a29d8f 0 3px, #cfcabb 3px 6px); }
+  .label {
+    appearance: none; font: inherit; padding: 0; display: block; width: 100%; aspect-ratio: 1 / 1; margin-top: 12px; cursor: pointer;
+    position: relative; overflow: hidden; background: #1b1b1b; border: 4px solid var(--plastic-dk); box-shadow: inset 0 0 0 2px #5b574c;
+  }
+  .label:focus-visible { outline: 3px solid var(--yellow); outline-offset: 2px; }
+  .art { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; -webkit-user-drag: none; }
+  .tile {
+    position: absolute; inset: 0; display: grid; place-items: center; font: 40px var(--px); color: #fff; text-shadow: 3px 3px 0 rgba(0,0,0,.45);
+    background: repeating-linear-gradient(45deg, hsl(var(--h) 55% 40%) 0 10px, hsl(var(--h) 55% 33%) 10px 20px);
+  }
+  .name { font: 8px/1.6 var(--px); color: #4a463c; text-transform: uppercase; margin: 12px 0 8px; min-height: 3.2em; word-break: break-word; text-shadow: 1px 1px 0 rgba(255,255,255,.35); }
+  .ctl { display: flex; gap: 6px; margin-bottom: 12px; }
+  .ctl select { flex: 1; min-width: 0; font: 17px var(--vt); background: #d9d4c5; color: var(--ink); border: 2px solid #5b574c; padding: 2px 4px; }
+  .mini { appearance: none; cursor: pointer; font: 8px var(--px); color: #14161f; background: var(--yellow); border: 2px solid #5b574c; padding: 0 8px; }
+  .mini.red { background: var(--red); color: #fff; }
+  .mini:active { transform: translateY(2px); }
+  .pins { height: 14px; margin-bottom: 10px; border-top: 3px solid #5b574c; background: repeating-linear-gradient(90deg, #c9a227 0 4px, #3a3a3a 4px 7px); }
+
+  #empty { font-size: 24px; line-height: 1.25; margin-top: 30px; padding: 20px 22px; background: #000; border: 4px double var(--cream); max-width: 640px; }
+  #empty code { color: var(--yellow); }
+
+  footer { margin-top: 54px; text-align: center; font-size: 20px; color: #8f98b3; }
+  footer a { color: var(--yellow); }
+  body.drag #library { outline: 4px dashed var(--yellow); outline-offset: -10px; }
+
+  /* ---------- Player ---------- */
+  #player { position: fixed; inset: 0; background: #000; z-index: 1; }
+  #game { position: absolute; inset: 0; width: 100%; height: 100%; }
+  #boot { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 20px; font-size: 28px; color: var(--cream); }
+  #exit {
+    position: fixed; z-index: 2147483000; top: max(8px, env(safe-area-inset-top)); left: max(8px, env(safe-area-inset-left));
+    width: 42px; height: 42px; cursor: pointer; font: 14px var(--px); color: var(--cream); background: rgba(14,17,24,.7);
+    border: 3px solid var(--cream); opacity: .55;
+  }
+  #exit:hover, #exit:active { opacity: 1; }
+
+  #toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%) translateY(20px); background: #000; color: var(--cream);
+           border: 3px solid var(--yellow); padding: 8px 14px; font-size: 22px; opacity: 0; pointer-events: none; transition: .2s; z-index: 2147483001; max-width: 92vw; }
+  #toast.show { opacity: 1; transform: translateX(-50%); }
+
+  @media (prefers-reduced-motion: reduce) { .tag::after { animation: none; } .slot { transition: none; } }
+</style>
+</head>
+<body>
+
+<main id="library">
+  <header>
+    <h1 class="logo">Ritik<span>ROMS</span></h1>
+    <div class="tag">SELECT A CARTRIDGE</div>
+    <div class="actions">
+      <label class="pbtn">+ Add games<input id="pickFiles" type="file" multiple hidden></label>
+      <label class="pbtn teal">+ Folder<input id="pickFolder" type="file" webkitdirectory multiple hidden></label>
+      <a class="pbtn cream" href="https://github.com/rxt1k" target="_blank" rel="noopener noreferrer">GitHub &#8599;</a>
+      <label class="sys">.rom plays as <select id="defaultCore"></select></label>
+    </div>
+  </header>
+
+  <section id="secLib" hidden><h2>Game folder</h2><div class="grid" id="gridLib"></div></section>
+  <section id="secDev" hidden><h2>On this device</h2><div class="grid" id="gridDev"></div></section>
+
+  <div id="empty" hidden>
+    NO CARTRIDGES FOUND.<br>
+    Press <b>+ ADD GAMES</b> to load ROMs from this device, or drop the files on this page.
+    You can also put them in a <code>games/</code> folder and list them in <code>games.json</code>.
+  </div>
+
+  <footer>made by <a href="https://github.com/rxt1k" target="_blank" rel="noopener noreferrer">github.com/rxt1k</a></footer>
+</main>
+
+<input id="pickCover" type="file" accept="image/*" hidden>
+
+<div id="player" hidden>
+  <button id="exit" aria-label="Back to library" title="Back to library">&#9664;</button>
+  <div id="boot">LOADING...</div>
+  <div id="game"></div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+(() => {
+  'use strict';
+  const $ = s => document.querySelector(s);
+  const CDN = 'https://cdn.emulatorjs.org/stable/data/';
+
+  /* EmulatorJS core ids */
+  const SYSTEMS = {
+    gba: 'Game Boy Advance', gb: 'Game Boy / Color', nes: 'NES', snes: 'SNES',
+    segaMD: 'Sega Genesis', segaMS: 'Master System', n64: 'Nintendo 64', nds: 'Nintendo DS', pce: 'PC Engine'
+  };
+  const EXT_CORE = {
+    gba: 'gba', gb: 'gb', gbc: 'gb', nes: 'nes', sfc: 'snes', smc: 'snes',
+    md: 'segaMD', gen: 'segaMD', smd: 'segaMD', sms: 'segaMS', n64: 'n64', z64: 'n64', v64: 'n64', nds: 'nds', pce: 'pce'
+  };
+  const ROM_EXT = new Set([...Object.keys(EXT_CORE), 'rom', 'zip', '7z']);
+  const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  const extOf = n => (n.split('.').pop() || '').toLowerCase();
+  const prettyName = n => n.replace(/\.[^.]+$/, '').replace(/[_\-]+/g, ' ').replace(/\s+/g, ' ').trim()
+                           .replace(/\b\w/g, c => c.toUpperCase());
+  const hue = s => { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) % 360; return h; };
+  const lsGet = k => { try { return localStorage.getItem(k); } catch { return null; } };
+  const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
+  const defaultCore = () => lsGet('defaultCore') || 'gba';
+
+  let toastTimer;
+  function toast(msg) {
+    const t = $('#toast'); t.textContent = msg; t.classList.add('show');
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 2800);
+  }
+
+  /* ---------- IndexedDB (imported ROMs + custom cover art) ---------- */
+  const dbp = new Promise((res, rej) => {
+    if (!window.indexedDB) return rej(new Error('IndexedDB unavailable'));
+    const r = indexedDB.open('retrobox', 2);
+    r.onupgradeneeded = () => {
+      const d = r.result;
+      if (!d.objectStoreNames.contains('roms')) d.createObjectStore('roms', { keyPath: 'id', autoIncrement: true });
+      if (!d.objectStoreNames.contains('blobs')) d.createObjectStore('blobs');
+      if (!d.objectStoreNames.contains('covers')) d.createObjectStore('covers');
+    };
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  });
+  const reqP = rq => new Promise((res, rej) => { rq.onsuccess = () => res(rq.result); rq.onerror = () => rej(rq.error); });
+
+  async function listRoms() {
+    try { const d = await dbp; return await reqP(d.transaction('roms').objectStore('roms').getAll()); }
+    catch { return []; }
+  }
+  async function getBlob(id) {
+    const d = await dbp; return reqP(d.transaction('blobs').objectStore('blobs').get(id));
+  }
+  async function addRom(file) {
+    const d = await dbp;
+    const core = EXT_CORE[extOf(file.name)] || defaultCore();
+    await new Promise((res, rej) => {
+      const t = d.transaction(['roms', 'blobs'], 'readwrite');
+      const rq = t.objectStore('roms').add({ title: prettyName(file.name), file: file.name, size: file.size, core });
+      rq.onsuccess = () => t.objectStore('blobs').put(file, rq.result);
+      t.oncomplete = res; t.onerror = t.onabort = () => rej(t.error);
+    });
+  }
+  async function updateRom(rec) { const d = await dbp; return reqP(d.transaction('roms', 'readwrite').objectStore('roms').put(rec)); }
+  async function deleteRom(id) {
+    const d = await dbp;
+    await new Promise((res, rej) => {
+      const t = d.transaction(['roms', 'blobs', 'covers'], 'readwrite');
+      t.objectStore('roms').delete(id); t.objectStore('blobs').delete(id); t.objectStore('covers').delete('rom:' + id);
+      t.oncomplete = res; t.onerror = t.onabort = () => rej(t.error);
+    });
+  }
+  async function getCover(key) { const d = await dbp; return reqP(d.transaction('covers').objectStore('covers').get(key)); }
+  async function setCover(key, blob) { const d = await dbp; return reqP(d.transaction('covers', 'readwrite').objectStore('covers').put(blob, key)); }
+
+  /* ---------- Cover art ---------- */
+  // Order: art you picked on the card -> "cover" in games.json -> covers/<rom name>.png|jpg|jpeg|webp -> letter tile
+  const probe = src => new Promise(res => { const i = new Image(); i.onload = () => res(src); i.onerror = () => res(null); i.src = src; });
+  const coverCache = new Map();
+  async function resolveCover(key, g) {
+    try { const b = await getCover(key); if (b) return URL.createObjectURL(b); } catch {}
+    if (coverCache.has(key)) return coverCache.get(key);
+    let found = null;
+    if (g.cover) found = await probe(g.cover);
+    if (!found && g.url) {
+      const base = g.url.split('/').pop().replace(/\.[^.]+$/, '');
+      for (const ext of ['png', 'jpg', 'jpeg', 'webp']) {
+        found = await probe(encodeURI('covers/' + base + '.' + ext));
+        if (found) break;
+      }
+    }
+    coverCache.set(key, found);
+    return found;
+  }
+
+  /* ---------- Game folder (static files next to this page) ---------- */
+  const normalize = g => {
+    if (typeof g === 'string') g = { file: g };
+    const file = g.file || g.url || g.path;
+    if (!file) return null;
+    return { title: g.title || g.name || prettyName(file.split('/').pop()), file, core: g.core, cover: g.cover };
+  };
+  async function loadManifest() {
+    // 1) games.json
+    try {
+      const r = await fetch('games.json', { cache: 'no-cache' });
+      if (r.ok) {
+        const j = await r.json();
+        return (Array.isArray(j) ? j : j.games || []).map(normalize).filter(Boolean);
+      }
+    } catch {}
+    // 2) directory listing of games/ (hosts that expose one, e.g. nginx autoindex)
+    try {
+      const r = await fetch('games/');
+      if (r.ok && (r.headers.get('content-type') || '').includes('html')) {
+        const doc = new DOMParser().parseFromString(await r.text(), 'text/html');
+        return [...doc.querySelectorAll('a')]
+          .map(a => decodeURIComponent((a.getAttribute('href') || '').split('/').pop()))
+          .filter(f => ROM_EXT.has(extOf(f)))
+          .map(f => normalize('games/' + f));
+      }
+    } catch {}
+    return [];
+  }
+
+  /* ---------- UI ---------- */
+  let manifest = [];
+  let coverTarget = null;
+
+  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+
+  function makeCard(g, { coverKey, onCore, onDelete }) {
+    const slot = el('article', 'slot');
+    const cart = el('div', 'cart');
+
+    const label = el('button', 'label');
+    label.type = 'button';
+    label.setAttribute('aria-label', 'Play ' + g.title);
+    const tile = el('div', 'tile', (g.title.trim()[0] || '?').toUpperCase());
+    tile.style.setProperty('--h', hue(g.title));
+    const art = el('img', 'art'); art.alt = ''; art.draggable = false; art.hidden = true;
+    label.append(tile, art);
+    resolveCover(coverKey, g).then(src => {
+      if (!src) return;
+      art.onload = () => { art.hidden = false; tile.hidden = true; };
+      art.src = src;
+    });
+    label.onclick = () => {
+      if (reduceMotion) return play(g);
+      slot.classList.add('inserting');
+      setTimeout(() => play(g).finally(() => slot.classList.remove('inserting')), 380);
+    };
+
+    const name = el('div', 'name', g.title);
+
+    const ctl = el('div', 'ctl');
+    const sel = document.createElement('select');
+    sel.title = 'System';
+    for (const [id, text] of Object.entries(SYSTEMS)) sel.add(new Option(text, id, false, id === g.core));
+    sel.onchange = () => { g.core = sel.value; onCore(sel.value); };
+    const img = el('button', 'mini', 'IMG'); img.type = 'button'; img.title = 'Set cover art';
+    img.onclick = () => { coverTarget = coverKey; $('#pickCover').click(); };
+    ctl.append(sel, img);
+    if (onDelete) {
+      const x = el('button', 'mini red', 'X'); x.type = 'button'; x.title = 'Remove from this device';
+      x.onclick = () => { if (confirm('Remove "' + g.title + '" from this device?')) onDelete(); };
+      ctl.append(x);
+    }
+
+    cart.append(el('div', 'grip'), label, name, ctl, el('div', 'pins'));
+    slot.append(cart);
+    return slot;
+  }
+
+  async function render() {
+    const gridLib = $('#gridLib'), gridDev = $('#gridDev');
+    gridLib.replaceChildren(); gridDev.replaceChildren();
+
+    for (const m of manifest) {
+      const core = lsGet('core:' + m.file) || m.core || EXT_CORE[extOf(m.file)] || defaultCore();
+      const g = { title: m.title, url: m.file, core, cover: m.cover };
+      gridLib.append(makeCard(g, { coverKey: 'url:' + m.file, onCore: c => lsSet('core:' + m.file, c) }));
+    }
+    const roms = (await listRoms()).sort((a, b) => a.title.localeCompare(b.title));
+    for (const r of roms) {
+      const g = { title: r.title, id: r.id, core: r.core };
+      gridDev.append(makeCard(g, {
+        coverKey: 'rom:' + r.id,
+        onCore: c => updateRom({ ...r, core: c }),
+        onDelete: async () => { await deleteRom(r.id); render(); }
+      }));
+    }
+    $('#secLib').hidden = !manifest.length;
+    $('#secDev').hidden = !roms.length;
+    $('#empty').hidden = !!(manifest.length || roms.length);
+  }
+
+  async function importFiles(fileList) {
+    const files = [...fileList];
+    if (!files.length) return;
+    const existing = await listRoms();
+    let added = 0, skipped = 0;
+    for (const f of files) {
+      if (!ROM_EXT.has(extOf(f.name)) || existing.some(r => r.file === f.name && r.size === f.size)) { skipped++; continue; }
+      try { await addRom(f); added++; } catch { toast('Could not save ' + f.name); }
+    }
+    if (added && navigator.storage && navigator.storage.persist) navigator.storage.persist();
+    toast(added ? `Added ${added} game${added > 1 ? 's' : ''}` + (skipped ? ` (${skipped} skipped)` : '') : 'No new ROMs found');
+    render();
+  }
+
+  /* ---------- Player ---------- */
+  async function play(g) {
+    let url;
+    try { url = g.id != null ? URL.createObjectURL(await getBlob(g.id)) : g.url; }
+    catch { return toast('Could not open that ROM'); }
+    if (g.id == null) {
+      // Make sure the ROM file is really there before starting the emulator.
+      try {
+        const r = await fetch(url, { method: 'HEAD', cache: 'no-cache' });
+        if (!r.ok) return toast('ROM not found: ' + g.url + ' (check the file name in games.json)');
+      } catch { return toast('Could not reach ' + g.url); }
+    }
+
+    history.pushState({ play: 1 }, '');
+    $('#library').hidden = true; $('#player').hidden = false; document.body.classList.add('playing');
+
+    Object.assign(window, {
+      EJS_player: '#game',
+      EJS_core: g.core,
+      EJS_pathtodata: CDN,
+      EJS_gameUrl: url,
+      EJS_gameName: g.title.replace(/[^\w\- ]/g, '') || 'game',
+      EJS_startOnLoaded: true,
+      // Keyboard layout: A = Enter. Start moves to Shift so one key never triggers both.
+      // (value = keyboard key, value2 = gamepad button)
+      EJS_defaultControls: {
+        0: {
+          0:  { value: 'x',          value2: 'BUTTON_2' },   // B
+          1:  { value: 's',          value2: 'BUTTON_4' },   // Y
+          2:  { value: 'v',          value2: 'BUTTON_8' },   // Select
+          3:  { value: 'shift',      value2: 'BUTTON_9' },   // Start
+          4:  { value: 'arrowup',    value2: 'DPAD_UP' },
+          5:  { value: 'arrowdown',  value2: 'DPAD_DOWN' },
+          6:  { value: 'arrowleft',  value2: 'DPAD_LEFT' },
+          7:  { value: 'arrowright', value2: 'DPAD_RIGHT' },
+          8:  { value: 'enter',      value2: 'BUTTON_1' },   // A
+          9:  { value: 'a',          value2: 'BUTTON_3' },   // X
+          10: { value: 'q',          value2: 'BUTTON_5' },   // L
+          11: { value: 'e',          value2: 'BUTTON_6' }    // R
+        }
+      },
+      EJS_color: '#ffd23f',
+      EJS_onGameStart: () => { $('#boot').hidden = true; }
+    });
+    const s = document.createElement('script');
+    s.src = CDN + 'loader.js';
+    s.onload = () => { $('#boot').hidden = true; };
+    s.onerror = () => { $('#boot').textContent = 'COULD NOT LOAD THE EMULATOR. CHECK YOUR INTERNET AND TRY AGAIN.'; };
+    document.body.append(s);
+  }
+
+  // A clean reload is the most reliable way to fully tear down an emulator session.
+  $('#exit').onclick = () => history.back();
+  addEventListener('popstate', () => location.reload());
+
+  /* ---------- Wiring ---------- */
+  const sel = $('#defaultCore');
+  for (const [id, label] of Object.entries(SYSTEMS)) sel.add(new Option(label, id, false, id === defaultCore()));
+  sel.onchange = () => { lsSet('defaultCore', sel.value); render(); };
+
+  $('#pickFiles').onchange = e => { importFiles(e.target.files); e.target.value = ''; };
+  $('#pickFolder').onchange = e => { importFiles(e.target.files); e.target.value = ''; };
+
+  $('#pickCover').onchange = async e => {
+    const f = e.target.files[0]; e.target.value = '';
+    if (!f || !coverTarget) return;
+    if (!f.type.startsWith('image/')) return toast('That file is not an image');
+    try { await setCover(coverTarget, f); toast('Cover saved'); } catch { toast('Could not save the cover'); }
+    render();
+  };
+
+  addEventListener('dragover', e => { e.preventDefault(); document.body.classList.add('drag'); });
+  addEventListener('dragleave', e => { if (!e.relatedTarget) document.body.classList.remove('drag'); });
+  addEventListener('drop', e => { e.preventDefault(); document.body.classList.remove('drag'); importFiles(e.dataTransfer.files); });
+
+  (async () => { manifest = await loadManifest(); render(); })();
+})();
+</script>
+</body>
+</html>

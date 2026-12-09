@@ -1,0 +1,5 @@
+{
+  "games": [
+    { "title": "Pokemon Emerald", "file": "games/pokemon_emerald.gba", "core": "gba" }
+  ]
+}
