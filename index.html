@@ -25,23 +25,18 @@
   }
   body.playing { overflow: hidden; overscroll-behavior: none; touch-action: none; background: #000; }
 
-  /* CRT scanlines (menu only, never over the game) */
   body::after {
     content: ''; position: fixed; inset: 0; pointer-events: none; z-index: 50;
     background: repeating-linear-gradient(0deg, rgba(0,0,0,.2) 0 1px, transparent 1px 3px);
   }
   body.playing::after { display: none; }
 
-  /* ---------- Library ---------- */
   #library { max-width: 1100px; margin: 0 auto; padding: 28px 18px 40px;
              padding-left: max(18px, env(safe-area-inset-left)); padding-right: max(18px, env(safe-area-inset-right)); }
   header { margin-bottom: 8px; }
-  .logo { font: clamp(20px, 5.2vw, 36px) var(--px); color: var(--yellow); margin: 0 0 14px; letter-spacing: 2px; line-height: 1.3;
+  .logo { font: clamp(20px, 5.2vw, 36px) var(--px); color: var(--yellow); margin: 0 0 22px; letter-spacing: 2px; line-height: 1.3;
           text-shadow: 3px 3px 0 var(--red), 6px 6px 0 #05070b; }
   .logo span { color: var(--teal); }
-  .tag { font-size: 24px; margin-bottom: 18px; }
-  .tag::after { content: '\2588'; margin-left: 6px; color: var(--yellow); animation: blink 1s steps(1) infinite; }
-  @keyframes blink { 50% { opacity: 0; } }
 
   .actions { display: flex; flex-wrap: wrap; gap: 14px 12px; align-items: center; }
   .pbtn {
@@ -62,7 +57,6 @@
 
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(165px, 1fr)); gap: 26px 20px; }
 
-  /* ---------- Cartridges ---------- */
   .slot { filter: drop-shadow(4px 5px 0 rgba(0,0,0,.6)); transition: transform .15s steps(3); }
   .slot:hover { transform: translateY(-6px); }
   .slot.inserting { transform: translateY(46px) scale(.94); opacity: 0; transition: transform .38s ease-in, opacity .38s ease-in; }
@@ -97,7 +91,6 @@
   footer a { color: var(--yellow); }
   body.drag #library { outline: 4px dashed var(--yellow); outline-offset: -10px; }
 
-  /* ---------- Player ---------- */
   #player { position: fixed; inset: 0; background: #000; z-index: 1; }
   #game { position: absolute; inset: 0; width: 100%; height: 100%; }
   #boot { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 20px; font-size: 28px; color: var(--cream); }
@@ -112,7 +105,7 @@
            border: 3px solid var(--yellow); padding: 8px 14px; font-size: 22px; opacity: 0; pointer-events: none; transition: .2s; z-index: 2147483001; max-width: 92vw; }
   #toast.show { opacity: 1; transform: translateX(-50%); }
 
-  @media (prefers-reduced-motion: reduce) { .tag::after { animation: none; } .slot { transition: none; } }
+  @media (prefers-reduced-motion: reduce) { .slot { transition: none; } }
 </style>
 </head>
 <body>
@@ -120,7 +113,6 @@
 <main id="library">
   <header>
     <h1 class="logo">Ritik<span>ROMS</span></h1>
-    <div class="tag">SELECT A CARTRIDGE</div>
     <div class="actions">
       <label class="pbtn">+ Add games<input id="pickFiles" type="file" multiple hidden></label>
       <label class="pbtn teal">+ Folder<input id="pickFolder" type="file" webkitdirectory multiple hidden></label>
@@ -157,7 +149,6 @@
   const $ = s => document.querySelector(s);
   const CDN = 'https://cdn.emulatorjs.org/stable/data/';
 
-  /* EmulatorJS core ids */
   const SYSTEMS = {
     gba: 'Game Boy Advance', gb: 'Game Boy / Color', nes: 'NES', snes: 'SNES',
     segaMD: 'Sega Genesis', segaMS: 'Master System', n64: 'Nintendo 64', nds: 'Nintendo DS', pce: 'PC Engine'
@@ -180,10 +171,10 @@
   let toastTimer;
   function toast(msg) {
     const t = $('#toast'); t.textContent = msg; t.classList.add('show');
-    clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 2800);
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 4200);
   }
 
-  /* ---------- IndexedDB (imported ROMs + custom cover art) ---------- */
+  /* ---------- IndexedDB ---------- */
   const dbp = new Promise((res, rej) => {
     if (!window.indexedDB) return rej(new Error('IndexedDB unavailable'));
     const r = indexedDB.open('retrobox', 2);
@@ -196,6 +187,7 @@
     r.onsuccess = () => res(r.result);
     r.onerror = () => rej(r.error);
   });
+  dbp.catch(() => {});
   const reqP = rq => new Promise((res, rej) => { rq.onsuccess = () => res(rq.result); rq.onerror = () => rej(rq.error); });
 
   async function listRoms() {
@@ -228,7 +220,6 @@
   async function setCover(key, blob) { const d = await dbp; return reqP(d.transaction('covers', 'readwrite').objectStore('covers').put(blob, key)); }
 
   /* ---------- Cover art ---------- */
-  // Order: art you picked on the card -> "cover" in games.json -> covers/<rom name>.png|jpg|jpeg|webp -> letter tile
   const probe = src => new Promise(res => { const i = new Image(); i.onload = () => res(src); i.onerror = () => res(null); i.src = src; });
   const coverCache = new Map();
   async function resolveCover(key, g) {
@@ -247,7 +238,7 @@
     return found;
   }
 
-  /* ---------- Game folder (static files next to this page) ---------- */
+  /* ---------- Game folder ---------- */
   const normalize = g => {
     if (typeof g === 'string') g = { file: g };
     const file = g.file || g.url || g.path;
@@ -255,7 +246,6 @@
     return { title: g.title || g.name || prettyName(file.split('/').pop()), file, core: g.core, cover: g.cover };
   };
   async function loadManifest() {
-    // 1) games.json
     try {
       const r = await fetch('games.json', { cache: 'no-cache' });
       if (r.ok) {
@@ -263,7 +253,6 @@
         return (Array.isArray(j) ? j : j.games || []).map(normalize).filter(Boolean);
       }
     } catch {}
-    // 2) directory listing of games/ (hosts that expose one, e.g. nginx autoindex)
     try {
       const r = await fetch('games/');
       if (r.ok && (r.headers.get('content-type') || '').includes('html')) {
@@ -337,7 +326,7 @@
     }
     const roms = (await listRoms()).sort((a, b) => a.title.localeCompare(b.title));
     for (const r of roms) {
-      const g = { title: r.title, id: r.id, core: r.core };
+      const g = { title: r.title, id: r.id, core: r.core, file: r.file };
       gridDev.append(makeCard(g, {
         coverKey: 'rom:' + r.id,
         onCore: c => updateRom({ ...r, core: c }),
@@ -364,7 +353,15 @@
   }
 
   /* ---------- Player ---------- */
+  function showBootError(msg) {
+    const b = $('#boot'); b.hidden = false; b.textContent = msg;
+  }
+
   async function play(g) {
+    if (location.protocol === 'file:') {
+      return toast('Open this page through a web server (e.g. VS Code Live Server), not by double-clicking the file.');
+    }
+
     let url;
     try { url = g.id != null ? URL.createObjectURL(await getBlob(g.id)) : g.url; }
     catch { return toast('Could not open that ROM'); }
@@ -378,6 +375,7 @@
 
     history.pushState({ play: 1 }, '');
     $('#library').hidden = true; $('#player').hidden = false; document.body.classList.add('playing');
+    $('#boot').hidden = false; $('#boot').textContent = 'LOADING...';
 
     Object.assign(window, {
       EJS_player: '#game',
@@ -386,8 +384,7 @@
       EJS_gameUrl: url,
       EJS_gameName: g.title.replace(/[^\w\- ]/g, '') || 'game',
       EJS_startOnLoaded: true,
-      // Keyboard layout: A = Enter. Start moves to Shift so one key never triggers both.
-      // (value = keyboard key, value2 = gamepad button)
+      // A = Enter, Start = Shift. (value = keyboard key, value2 = gamepad button)
       EJS_defaultControls: {
         0: {
           0:  { value: 'x',          value2: 'BUTTON_2' },   // B
@@ -407,14 +404,14 @@
       EJS_color: '#ffd23f',
       EJS_onGameStart: () => { $('#boot').hidden = true; }
     });
+
     const s = document.createElement('script');
     s.src = CDN + 'loader.js';
     s.onload = () => { $('#boot').hidden = true; };
-    s.onerror = () => { $('#boot').textContent = 'COULD NOT LOAD THE EMULATOR. CHECK YOUR INTERNET AND TRY AGAIN.'; };
+    s.onerror = () => showBootError('COULD NOT LOAD THE EMULATOR. CHECK YOUR INTERNET AND TRY AGAIN.');
     document.body.append(s);
   }
 
-  // A clean reload is the most reliable way to fully tear down an emulator session.
   $('#exit').onclick = () => history.back();
   addEventListener('popstate', () => location.reload());
 
